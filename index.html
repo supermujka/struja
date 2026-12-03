@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="Struja kWh">
   <title>Potrošnja Struje · kWh</title>
   <meta property="og:title" content="Potrošnja Struje · kWh">
-  <meta property="og:description" content="Jednostavna lokalna aplikacija za praćenje potrošnje električne energije (VT i MT brojilo u kWh).">
+  <meta property="og:description" content="Jednostavna lokalna aplikacija za praćenje potrošnje električne energije u kWh (dvotarifno VT/MT ili jednotarifno ST brojilo).">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://supermujka.github.io/struja/">
   <meta property="og:image" content="https://supermujka.github.io/struja/icon-512.png">
@@ -1145,9 +1145,14 @@
           <div class="card-header">
             <div>
               <h2 class="card-title" id="unos-title">Novo očitanje brojila</h2>
-              <div class="card-sub" id="unos-subtitle">Unesite trenutno stanje VT i MT sa brojila</div>
+              <div class="card-sub" id="unos-subtitle">Unesite trenutno stanje brojila</div>
             </div>
             <button class="mini-btn hidden" id="btn-cancel-edit" type="button">Otkaži</button>
+          </div>
+
+          <div class="seg-toggle" style="margin-bottom:14px;" id="unos-tariff-toggle">
+            <button class="seg-btn active" type="button" data-tariff-btn="vtmt">Dvotarifno (VT / MT)</button>
+            <button class="seg-btn" type="button" data-tariff-btn="st">Jednotarifno (ST)</button>
           </div>
 
           <form id="reading-form" novalidate>
@@ -1165,20 +1170,28 @@
 
             <div class="context-box" id="unos-context"></div>
 
-            <div class="form-group">
+            <div class="form-group hidden" id="group-st">
+              <label class="form-label" for="input-st">
+                <span><span class="dot" style="background:var(--accent);"></span> Stanje brojila (ST · Jedna tarifa)</span>
+                <span class="form-hint" id="st-prev-hint"></span>
+              </label>
+              <input class="input" id="input-st" type="number" inputmode="numeric" step="1" min="0" placeholder="Unesite stanje ST">
+            </div>
+
+            <div class="form-group" id="group-vt">
               <label class="form-label" for="input-vt">
                 <span><span class="dot vt"></span> Stanje VT (Viša tarifa)</span>
                 <span class="form-hint" id="vt-prev-hint"></span>
               </label>
-              <input class="input" id="input-vt" type="number" inputmode="numeric" step="1" min="0" placeholder="Unesite stanje VT" required>
+              <input class="input" id="input-vt" type="number" inputmode="numeric" step="1" min="0" placeholder="Unesite stanje VT">
             </div>
 
-            <div class="form-group">
+            <div class="form-group" id="group-mt">
               <label class="form-label" for="input-mt">
                 <span><span class="dot mt"></span> Stanje MT (Manja tarifa)</span>
                 <span class="form-hint" id="mt-prev-hint"></span>
               </label>
-              <input class="input" id="input-mt" type="number" inputmode="numeric" step="1" min="0" placeholder="Unesite stanje MT" required>
+              <input class="input" id="input-mt" type="number" inputmode="numeric" step="1" min="0" placeholder="Unesite stanje MT">
             </div>
 
             <div class="form-group">
@@ -1261,6 +1274,14 @@
       </div>
       <div class="card-sub">Svi podaci se čuvaju lokalno na vašem uređaju (bez interneta i servera).</div>
 
+      <div>
+        <div style="font-size:12.5px;font-weight:700;margin-bottom:6px;">Tip brojila (Tarifa)</div>
+        <div class="seg-toggle" id="options-tariff-toggle">
+          <button class="seg-btn active" type="button" data-tariff-btn="vtmt">Dvotarifno (VT / MT)</button>
+          <button class="seg-btn" type="button" data-tariff-btn="st">Jednotarifno (ST)</button>
+        </div>
+      </div>
+
       <button class="menu-action" type="button" id="btn-install-app">
         <div>
           <span class="menu-action-title">Instaliraj kao aplikaciju</span>
@@ -1339,12 +1360,14 @@
 
       const STORAGE_KEY = 'struja_readings_clean_v1';
       const THEME_KEY = 'struja_theme_v1';
+      const TARIFF_KEY = 'struja_tariff_mode_v1';
       const DEFAULT_READINGS = [];
 
       const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Maj', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dec'];
       const MONTH_LONG = ['Januar', 'Februar', 'Mart', 'April', 'Maj', 'Juni', 'Juli', 'August', 'Septembar', 'Oktobar', 'Novembar', 'Decembar'];
 
       const state = {
+        tariffMode: 'vtmt', // 'vtmt' | 'st'
         readings: [],
         activeTab: 'pregled',
         selectedChartMonth: null,
@@ -1358,6 +1381,30 @@
       };
 
       // --- Storage & Formatting ---
+      function loadTariffMode() {
+        try {
+          const saved = localStorage.getItem(TARIFF_KEY);
+          if (saved === 'st' || saved === 'vtmt') return saved;
+        } catch (e) {}
+        return 'vtmt';
+      }
+
+      function syncTariffButtons() {
+        document.querySelectorAll('[data-tariff-btn]').forEach((btn) => {
+          btn.classList.toggle('active', btn.getAttribute('data-tariff-btn') === state.tariffMode);
+        });
+      }
+
+      function setTariffMode(mode, silent = false) {
+        if (mode !== 'st' && mode !== 'vtmt') return;
+        state.tariffMode = mode;
+        try { localStorage.setItem(TARIFF_KEY, mode); } catch (e) {}
+        syncTariffButtons();
+        renderAll();
+        if (!silent) {
+          showToast(mode === 'st' ? 'Prebačeno na jednotarifno brojilo (ST).' : 'Prebačeno na dvotarifno brojilo (VT/MT).');
+        }
+      }
       function cloneDefaults() {
         return DEFAULT_READINGS.map((r) => ({ month: r.month, vt: r.vt, mt: r.mt }));
       }
@@ -1395,14 +1442,30 @@
         for (const item of list) {
           if (!item || typeof item.month !== 'string') continue;
           if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(item.month)) continue;
-          const vt = Number(item.vt);
-          const mt = Number(item.mt);
-          if (!Number.isFinite(vt) || !Number.isFinite(mt) || vt < 0 || mt < 0) continue;
-          const obj = {
-            month: item.month,
-            vt: Math.round(vt),
-            mt: Math.round(mt)
-          };
+
+          const hasSt = item.st !== undefined && item.st !== null && item.st !== '' && Number.isFinite(Number(item.st));
+          const hasVt = item.vt !== undefined && item.vt !== null && item.vt !== '' && Number.isFinite(Number(item.vt));
+          const hasMt = item.mt !== undefined && item.mt !== null && item.mt !== '' && Number.isFinite(Number(item.mt));
+
+          let vt, mt, st;
+          if (hasSt && !hasVt && !hasMt) {
+            st = Math.round(Number(item.st));
+            vt = st;
+            mt = 0;
+          } else if (hasVt && hasMt) {
+            vt = Math.round(Number(item.vt));
+            mt = Math.round(Number(item.mt));
+            st = hasSt ? Math.round(Number(item.st)) : (vt + mt);
+          } else if (hasSt) {
+            st = Math.round(Number(item.st));
+            vt = st;
+            mt = 0;
+          } else {
+            continue;
+          }
+
+          if (vt < 0 || mt < 0 || st < 0) continue;
+          const obj = { month: item.month, vt, mt, st };
           if (typeof item.note === 'string' && item.note.trim()) {
             obj.note = item.note.trim();
           }
@@ -1466,6 +1529,7 @@
               mm: curr.month.slice(5, 7),
               vt: curr.vt,
               mt: curr.mt,
+              st: curr.st !== undefined ? curr.st : (curr.vt + curr.mt),
               note: curr.note || '',
               isBaseline: true,
               dVt: 0,
@@ -1497,6 +1561,7 @@
             mm: curr.month.slice(5, 7),
             vt: curr.vt,
             mt: curr.mt,
+            st: curr.st !== undefined ? curr.st : (curr.vt + curr.mt),
             note: curr.note || '',
             isBaseline: false,
             dVt,
@@ -1594,16 +1659,21 @@
       function renderPregled(rows) {
         const container = document.getElementById('pregled-content');
         const subtitle = document.getElementById('header-subtitle');
+        const isSt = state.tariffMode === 'st';
         if (rows.length === 0) {
-          subtitle.textContent = 'Nema unesenih očitanja';
+          subtitle.textContent = isSt ? 'Brojilo ST · kWh' : 'Brojilo VT / MT · kWh';
           container.innerHTML = `
             <div class="card hero-card">
               <div class="hero-label">Dobrodošli</div>
               <div class="hero-month" style="margin-bottom:8px;">Praćenje potrošnje u kWh</div>
               <p class="card-sub" style="font-size:13.5px;margin:0 0 12px;">
-                1. Unesite <strong>početno stanje brojila</strong> (VT i MT).<br>
-                2. Svakog mjeseca upišite novo stanje za automatski obračun potrošnje u kWh, omjer tarifa i grafikone.
+                1. Odaberite tip brojila ispod.<br>
+                2. Unesite <strong>početno stanje brojila</strong>, a zatim svakog mjeseca novo stanje za obračun u kWh.
               </p>
+              <div class="seg-toggle" style="margin-bottom:12px;" id="onboarding-tariff-toggle">
+                <button class="seg-btn ${!isSt ? 'active' : ''}" type="button" data-tariff-btn="vtmt">Dvotarifno (VT / MT)</button>
+                <button class="seg-btn ${isSt ? 'active' : ''}" type="button" data-tariff-btn="st">Jednotarifno (ST)</button>
+              </div>
               <div class="card-sub" style="margin-bottom:14px;">Svi podaci se čuvaju lokalno na vašem telefonu.</div>
               <div style="display:flex;flex-direction:column;gap:8px;">
                 <button class="btn btn-primary" type="button" id="btn-empty-add">+ Unesi početno stanje brojila</button>
@@ -1611,6 +1681,9 @@
               </div>
             </div>
           `;
+          container.querySelectorAll('[data-tariff-btn]').forEach((btn) => {
+            btn.addEventListener('click', () => setTariffMode(btn.getAttribute('data-tariff-btn'), true));
+          });
           document.getElementById('btn-empty-add').addEventListener('click', () => prepareNewEntry());
           document.getElementById('btn-empty-import').addEventListener('click', () => {
             const fInput = document.getElementById('input-import-file');
@@ -1621,7 +1694,7 @@
         }
 
         const latest = rows[rows.length - 1];
-        subtitle.textContent = `Zadnje: ${fmtMonthShort(latest.month)} · ${rows.length} očitanja`;
+        subtitle.textContent = `Zadnje: ${fmtMonthShort(latest.month)} · ${rows.length} očitanja (${isSt ? 'ST' : 'VT/MT'})`;
 
         const usageRows = rows.filter((r) => !r.isBaseline);
         const last12 = usageRows.slice(-12);
@@ -1653,6 +1726,7 @@
         const sum12Mt = last12.reduce((acc, r) => acc + r.dMt, 0);
         const avg12 = last12.length ? sum12 / last12.length : 0;
         const avgMtPct = sum12 > 0 ? (sum12Mt / sum12) * 100 : 0;
+        const dailyAvg12 = avg12 / 30;
 
         let minRow = null, maxRow = null;
         for (const r of last12) {
@@ -1680,7 +1754,9 @@
 
             <div class="badges-row">${badgesHtml}</div>
 
-            ${latest.isBaseline ? '<div class="card-sub">Početno stanje je sačuvano. Unesite sljedeće očitanje za prikaz potrošnje u kWh.</div>' : `
+            ${latest.isBaseline ? '<div class="card-sub">Početno stanje je sačuvano. Unesite sljedeće očitanje za prikaz potrošnje u kWh.</div>' : (isSt ? `
+              <div class="card-sub">Jednotarifno brojilo (ST) · ~${fmtDec(latest.total / 30, 1)} kWh/dan</div>
+            ` : `
               <div class="tarifa-grid">
                 <div class="tarifa-pill">
                   <div class="tarifa-pill-head">
@@ -1701,7 +1777,7 @@
                 <div class="split-vt" style="width:${vtW.toFixed(2)}%"></div>
                 <div class="split-mt" style="width:${mtW.toFixed(2)}%"></div>
               </div>
-            `}
+            `)}
           </div>
 
           <div class="card">
@@ -1709,16 +1785,25 @@
               <h2 class="card-title">Zadnje stanje brojila</h2>
               <span class="card-sub">${fmtMonthShort(latest.month)}</span>
             </div>
-            <div class="meter-boxes">
-              <div class="meter-box">
-                <div class="meter-box-label"><span class="dot vt"></span> Stanje VT</div>
-                <div class="meter-box-val">${fmtNum(latest.vt)}</div>
+            ${isSt ? `
+              <div class="meter-boxes" style="grid-template-columns:1fr;">
+                <div class="meter-box">
+                  <div class="meter-box-label"><span class="dot" style="background:var(--accent);"></span> Stanje brojila (ST)</div>
+                  <div class="meter-box-val">${fmtNum(latest.st)}</div>
+                </div>
               </div>
-              <div class="meter-box">
-                <div class="meter-box-label"><span class="dot mt"></span> Stanje MT</div>
-                <div class="meter-box-val">${fmtNum(latest.mt)}</div>
+            ` : `
+              <div class="meter-boxes">
+                <div class="meter-box">
+                  <div class="meter-box-label"><span class="dot vt"></span> Stanje VT</div>
+                  <div class="meter-box-val">${fmtNum(latest.vt)}</div>
+                </div>
+                <div class="meter-box">
+                  <div class="meter-box-label"><span class="dot mt"></span> Stanje MT</div>
+                  <div class="meter-box-val">${fmtNum(latest.mt)}</div>
+                </div>
               </div>
-            </div>
+            `}
             <button class="btn btn-primary" type="button" id="btn-dash-add">+ Unesi novo očitanje</button>
           </div>
 
@@ -1727,18 +1812,26 @@
             <div class="kpi-card">
               <div class="kpi-label">Zadnjih ${last12.length} mj.</div>
               <div class="kpi-val">${fmtNum(sum12)} <span style="font-size:12px;font-weight:600;color:var(--text-muted)">kWh</span></div>
-              <div class="kpi-sub">VT ${fmtNum(sum12Vt)} · MT ${fmtNum(sum12Mt)}</div>
+              <div class="kpi-sub">${isSt ? 'Ukupno (ST)' : `VT ${fmtNum(sum12Vt)} · MT ${fmtNum(sum12Mt)}`}</div>
             </div>
             <div class="kpi-card">
               <div class="kpi-label">Mjesečni prosjek</div>
               <div class="kpi-val">${fmtNum(avg12)} <span style="font-size:12px;font-weight:600;color:var(--text-muted)">kWh</span></div>
               <div class="kpi-sub">Zadnjih ${last12.length} mjeseci</div>
             </div>
-            <div class="kpi-card">
-              <div class="kpi-label">Udio jeftine (MT)</div>
-              <div class="kpi-val" style="color:var(--mt)">${fmtDec(avgMtPct, 1)}%</div>
-              <div class="kpi-sub">VT ${fmtDec(100 - avgMtPct, 1)}% (${last12.length} mj.)</div>
-            </div>
+            ${isSt ? `
+              <div class="kpi-card">
+                <div class="kpi-label">Dnevni prosjek</div>
+                <div class="kpi-val" style="color:var(--accent)">${fmtDec(dailyAvg12, 1)} <span style="font-size:12px;font-weight:600;color:var(--text-muted)">kWh/dan</span></div>
+                <div class="kpi-sub">Prosječno po danu</div>
+              </div>
+            ` : `
+              <div class="kpi-card">
+                <div class="kpi-label">Udio jeftine (MT)</div>
+                <div class="kpi-val" style="color:var(--mt)">${fmtDec(avgMtPct, 1)}%</div>
+                <div class="kpi-sub">VT ${fmtDec(100 - avgMtPct, 1)}% (${last12.length} mj.)</div>
+              </div>
+            `}
             <div class="kpi-card">
               <div class="kpi-label">Min / Max (12 mj.)</div>
               <div class="kpi-val" style="font-size:16px;">${minRow ? fmtNum(minRow.total) : '—'} / ${maxRow ? fmtNum(maxRow.total) : '—'}</div>
@@ -1753,15 +1846,18 @@
                 <div class="card-sub">Dodirnite stubić za detalje</div>
               </div>
               <div class="chart-legend">
-                <span class="legend-item"><span class="dot vt"></span> VT</span>
-                <span class="legend-item"><span class="dot mt"></span> MT</span>
+                ${isSt
+                  ? '<span class="legend-item"><span class="dot" style="background:var(--accent);"></span> ST (kWh)</span>'
+                  : '<span class="legend-item"><span class="dot vt"></span> VT</span><span class="legend-item"><span class="dot mt"></span> MT</span>'}
               </div>
             </div>
             ${selectedBar ? `
               <div class="chart-detail-banner" id="dash-chart-banner">
                 <strong>${fmtMonthShort(selectedBar.month)}</strong>
                 <span>Ukupno: <strong>${fmtNum(selectedBar.total)} kWh</strong></span>
-                <span><span class="dot vt"></span> ${fmtNum(selectedBar.dVt)} · <span class="dot mt"></span> ${fmtNum(selectedBar.dMt)} (${fmtDec(selectedBar.mtPct, 0)}% MT)</span>
+                <span>${isSt
+                  ? `~${fmtDec(selectedBar.total / 30, 1)} kWh/dan`
+                  : `<span class="dot vt"></span> ${fmtNum(selectedBar.dVt)} · <span class="dot mt"></span> ${fmtNum(selectedBar.dMt)} (${fmtDec(selectedBar.mtPct, 0)}% MT)`}</span>
               </div>
             ` : ''}
             <div class="svg-wrap" id="dash-chart-wrap">${buildLast12Svg(last12, state.selectedChartMonth)}</div>
@@ -1781,6 +1877,7 @@
 
       function buildLast12Svg(items, selectedMonth) {
         if (!items.length) return '<div class="card-sub">Nema dovoljno podataka za grafikon.</div>';
+        const isSt = state.tariffMode === 'st';
         const W = 500, H = 205;
         const padL = 36, padR = 10, padT = 18, padB = 30;
         const plotW = W - padL - padR;
@@ -1807,25 +1904,29 @@
           const safeTotal = Math.max(0, r.total);
           const safeVt = Math.max(0, r.dVt);
           const safeMt = Math.max(0, r.dMt);
+          const totalH = (safeTotal / yMax) * plotH;
           const mtH = (safeMt / yMax) * plotH;
           const vtH = (safeVt / yMax) * plotH;
-          const totalH = mtH + vtH;
-          const yTop = padT + plotH - totalH;
+          const yTop = padT + plotH - (isSt ? totalH : (mtH + vtH));
           const isSel = r.month === selectedMonth;
           const mLabel = MONTH_SHORT[Number(r.mm) - 1];
 
           bars += `<g class="bar-group" data-chart-month="${r.month}">`;
           bars += `<rect x="${(cx - slotW / 2).toFixed(1)}" y="${padT}" width="${slotW.toFixed(1)}" height="${plotH}" fill="transparent"/>`;
           if (isSel) {
-            bars += `<rect x="${(x - 3).toFixed(1)}" y="${(yTop - 3).toFixed(1)}" width="${(barW + 6).toFixed(1)}" height="${(totalH + 6).toFixed(1)}" rx="5" fill="none" stroke="var(--text)" stroke-width="1.5" opacity="0.55"/>`;
+            bars += `<rect x="${(x - 3).toFixed(1)}" y="${(yTop - 3).toFixed(1)}" width="${(barW + 6).toFixed(1)}" height="${((isSt ? totalH : (mtH + vtH)) + 6).toFixed(1)}" rx="5" fill="none" stroke="var(--text)" stroke-width="1.5" opacity="0.55"/>`;
           }
-          // MT bottom
-          if (mtH > 0) {
-            bars += `<rect x="${x.toFixed(1)}" y="${(padT + plotH - mtH).toFixed(1)}" width="${barW.toFixed(1)}" height="${mtH.toFixed(1)}" rx="3" fill="var(--mt)" opacity="${isSel ? '1' : '0.86'}"/>`;
-          }
-          // VT top
-          if (vtH > 0) {
-            bars += `<rect x="${x.toFixed(1)}" y="${yTop.toFixed(1)}" width="${barW.toFixed(1)}" height="${vtH.toFixed(1)}" rx="3" fill="var(--vt)" opacity="${isSel ? '1' : '0.9'}"/>`;
+          if (isSt) {
+            if (totalH > 0) {
+              bars += `<rect x="${x.toFixed(1)}" y="${yTop.toFixed(1)}" width="${barW.toFixed(1)}" height="${totalH.toFixed(1)}" rx="3" fill="var(--accent)" opacity="${isSel ? '1' : '0.88'}"/>`;
+            }
+          } else {
+            if (mtH > 0) {
+              bars += `<rect x="${x.toFixed(1)}" y="${(padT + plotH - mtH).toFixed(1)}" width="${barW.toFixed(1)}" height="${mtH.toFixed(1)}" rx="3" fill="var(--mt)" opacity="${isSel ? '1' : '0.86'}"/>`;
+            }
+            if (vtH > 0) {
+              bars += `<rect x="${x.toFixed(1)}" y="${yTop.toFixed(1)}" width="${barW.toFixed(1)}" height="${vtH.toFixed(1)}" rx="3" fill="var(--vt)" opacity="${isSel ? '1' : '0.9'}"/>`;
+            }
           }
           if (isSel) {
             bars += `<text x="${cx.toFixed(1)}" y="${Math.max(11, yTop - 5).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--text)">${safeTotal}</text>`;
@@ -1844,6 +1945,7 @@
           const existing = sorted.find((r) => r.month === targetMonth);
           state.editingMonth = existing ? existing.month : null;
           document.getElementById('input-month').value = targetMonth;
+          document.getElementById('input-st').value = existing ? (existing.st !== undefined ? existing.st : (existing.vt + existing.mt)) : '';
           document.getElementById('input-vt').value = existing ? existing.vt : '';
           document.getElementById('input-mt').value = existing ? existing.mt : '';
           document.getElementById('input-note').value = existing && existing.note ? existing.note : '';
@@ -1852,6 +1954,7 @@
           const latest = sorted[sorted.length - 1];
           const nextM = latest ? shiftMonth(latest.month, 1) : new Date().toISOString().slice(0, 7);
           document.getElementById('input-month').value = nextM;
+          document.getElementById('input-st').value = '';
           document.getElementById('input-vt').value = '';
           document.getElementById('input-mt').value = '';
           document.getElementById('input-note').value = '';
@@ -1861,10 +1964,16 @@
       }
 
       function updateUnosFormUI() {
+        const isSt = state.tariffMode === 'st';
         const monthInput = document.getElementById('input-month');
+        const stInput = document.getElementById('input-st');
         const vtInput = document.getElementById('input-vt');
         const mtInput = document.getElementById('input-mt');
         const monthVal = monthInput.value.trim();
+
+        document.getElementById('group-st').classList.toggle('hidden', !isSt);
+        document.getElementById('group-vt').classList.toggle('hidden', isSt);
+        document.getElementById('group-mt').classList.toggle('hidden', isSt);
 
         const isEditing = Boolean(state.editingMonth);
         document.getElementById('unos-title').textContent = isEditing
@@ -1872,7 +1981,7 @@
           : 'Novo očitanje brojila';
         document.getElementById('unos-subtitle').textContent = isEditing
           ? 'Ispravite stanje brojila za odabrani mjesec'
-          : 'Unesite trenutno stanje VT i MT sa brojila';
+          : (isSt ? 'Unesite trenutno stanje sa jednotarifnog brojila (ST)' : 'Unesite trenutno stanje VT i MT sa brojila');
         document.getElementById('btn-cancel-edit').classList.toggle('hidden', !isEditing);
         document.getElementById('month-human-hint').textContent = /^\d{4}-\d{2}$/.test(monthVal) ? fmtMonthLong(monthVal) : 'Format GGGG-MM';
 
@@ -1880,30 +1989,41 @@
         const existingAtMonth = sorted.find((r) => r.month === monthVal);
         const prev = sorted.filter((r) => r.month < monthVal).pop() || null;
         const next = sorted.find((r) => r.month > monthVal) || null;
+        const prevSt = prev ? (prev.st !== undefined ? prev.st : (prev.vt + prev.mt)) : null;
+        const nextSt = next ? (next.st !== undefined ? next.st : (next.vt + next.mt)) : null;
 
         const ctxBox = document.getElementById('unos-context');
-        let ctxLines = [];
+        const ctxLines = [];
         if (prev) {
-          ctxLines.push(`<div>Prethodno stanje (<strong>${fmtMonthShort(prev.month)}</strong>): VT <strong>${fmtNum(prev.vt)}</strong> · MT <strong>${fmtNum(prev.mt)}</strong></div>`);
+          ctxLines.push(isSt
+            ? `<div>Prethodno stanje (<strong>${fmtMonthShort(prev.month)}</strong>): ST <strong>${fmtNum(prevSt)}</strong></div>`
+            : `<div>Prethodno stanje (<strong>${fmtMonthShort(prev.month)}</strong>): VT <strong>${fmtNum(prev.vt)}</strong> · MT <strong>${fmtNum(prev.mt)}</strong></div>`);
         } else {
           ctxLines.push('<div>Ovo će biti početno stanje brojila (nema starijih očitanja).</div>');
         }
         if (next) {
-          ctxLines.push(`<div>Sljedeće stanje (<strong>${fmtMonthShort(next.month)}</strong>): VT <strong>${fmtNum(next.vt)}</strong> · MT <strong>${fmtNum(next.mt)}</strong></div>`);
+          ctxLines.push(isSt
+            ? `<div>Sljedeće stanje (<strong>${fmtMonthShort(next.month)}</strong>): ST <strong>${fmtNum(nextSt)}</strong></div>`
+            : `<div>Sljedeće stanje (<strong>${fmtMonthShort(next.month)}</strong>): VT <strong>${fmtNum(next.vt)}</strong> · MT <strong>${fmtNum(next.mt)}</strong></div>`);
         }
         ctxBox.innerHTML = ctxLines.join('');
 
+        document.getElementById('st-prev-hint').textContent = prev ? `Preth.: ${fmtNum(prevSt)}` : '';
         document.getElementById('vt-prev-hint').textContent = prev ? `Preth.: ${fmtNum(prev.vt)}` : '';
         document.getElementById('mt-prev-hint').textContent = prev ? `Preth.: ${fmtNum(prev.mt)}` : '';
 
         const overwriteEl = document.getElementById('unos-overwrite-info');
         if (existingAtMonth && state.editingMonth !== monthVal) {
-          overwriteEl.textContent = `Za ${fmtMonthShort(monthVal)} već postoji očitanje (VT ${fmtNum(existingAtMonth.vt)}, MT ${fmtNum(existingAtMonth.mt)}). Spremanjem ćete ga ažurirati.`;
+          const exSt = existingAtMonth.st !== undefined ? existingAtMonth.st : (existingAtMonth.vt + existingAtMonth.mt);
+          overwriteEl.textContent = isSt
+            ? `Za ${fmtMonthShort(monthVal)} već postoji očitanje (ST ${fmtNum(exSt)}). Spremanjem ćete ga ažurirati.`
+            : `Za ${fmtMonthShort(monthVal)} već postoji očitanje (VT ${fmtNum(existingAtMonth.vt)}, MT ${fmtNum(existingAtMonth.mt)}). Spremanjem ćete ga ažurirati.`;
           overwriteEl.classList.remove('hidden');
         } else {
           overwriteEl.classList.add('hidden');
         }
 
+        const stVal = stInput.value === '' ? NaN : Number(stInput.value);
         const vtVal = vtInput.value === '' ? NaN : Number(vtInput.value);
         const mtVal = mtInput.value === '' ? NaN : Number(mtInput.value);
         const warnEl = document.getElementById('unos-warning');
@@ -1914,19 +2034,30 @@
         if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthVal)) {
           warnings.push('Unesite ispravan mjesec u formatu GGGG-MM.');
         }
-        if (!Number.isNaN(vtVal) && vtVal < 0) warnings.push('Stanje VT ne može biti negativno.');
-        if (!Number.isNaN(mtVal) && mtVal < 0) warnings.push('Stanje MT ne može biti negativno.');
-        if (prev && !Number.isNaN(vtVal) && vtVal < prev.vt) {
-          warnings.push(`Stanje VT (${fmtNum(vtVal)}) je manje od prethodnog očitanja (${fmtNum(prev.vt)}).`);
-        }
-        if (prev && !Number.isNaN(mtVal) && mtVal < prev.mt) {
-          warnings.push(`Stanje MT (${fmtNum(mtVal)}) je manje od prethodnog očitanja (${fmtNum(prev.mt)}).`);
-        }
-        if (next && !Number.isNaN(vtVal) && vtVal > next.vt) {
-          warnings.push(`Stanje VT (${fmtNum(vtVal)}) je veće od sljedećeg očitanja (${fmtNum(next.vt)}).`);
-        }
-        if (next && !Number.isNaN(mtVal) && mtVal > next.mt) {
-          warnings.push(`Stanje MT (${fmtNum(mtVal)}) je veće od sljedećeg očitanja (${fmtNum(next.mt)}).`);
+
+        if (isSt) {
+          if (!Number.isNaN(stVal) && stVal < 0) warnings.push('Stanje ST ne može biti negativno.');
+          if (prev && !Number.isNaN(stVal) && stVal < prevSt) {
+            warnings.push(`Stanje ST (${fmtNum(stVal)}) je manje od prethodnog očitanja (${fmtNum(prevSt)}).`);
+          }
+          if (next && !Number.isNaN(stVal) && stVal > nextSt) {
+            warnings.push(`Stanje ST (${fmtNum(stVal)}) je veće od sljedećeg očitanja (${fmtNum(nextSt)}).`);
+          }
+        } else {
+          if (!Number.isNaN(vtVal) && vtVal < 0) warnings.push('Stanje VT ne može biti negativno.');
+          if (!Number.isNaN(mtVal) && mtVal < 0) warnings.push('Stanje MT ne može biti negativno.');
+          if (prev && !Number.isNaN(vtVal) && vtVal < prev.vt) {
+            warnings.push(`Stanje VT (${fmtNum(vtVal)}) je manje od prethodnog očitanja (${fmtNum(prev.vt)}).`);
+          }
+          if (prev && !Number.isNaN(mtVal) && mtVal < prev.mt) {
+            warnings.push(`Stanje MT (${fmtNum(mtVal)}) je manje od prethodnog očitanja (${fmtNum(prev.mt)}).`);
+          }
+          if (next && !Number.isNaN(vtVal) && vtVal > next.vt) {
+            warnings.push(`Stanje VT (${fmtNum(vtVal)}) je veće od sljedećeg očitanja (${fmtNum(next.vt)}).`);
+          }
+          if (next && !Number.isNaN(mtVal) && mtVal > next.mt) {
+            warnings.push(`Stanje MT (${fmtNum(mtVal)}) je veće od sljedećeg očitanja (${fmtNum(next.mt)}).`);
+          }
         }
 
         if (warnings.length) {
@@ -1937,14 +2068,55 @@
         }
 
         const validInputs = /^\d{4}-(0[1-9]|1[0-2])$/.test(monthVal)
-          && !Number.isNaN(vtVal) && !Number.isNaN(mtVal)
-          && vtVal >= 0 && mtVal >= 0
+          && (isSt
+            ? (!Number.isNaN(stVal) && stVal >= 0)
+            : (!Number.isNaN(vtVal) && !Number.isNaN(mtVal) && vtVal >= 0 && mtVal >= 0))
           && warnings.length === 0;
         saveBtn.disabled = !validInputs;
 
         // Live preview
         if (!prev) {
           previewEl.innerHTML = `<div class="card-sub">Početno stanje brojila – potrošnja će se računati od sljedećeg mjeseca.</div>`;
+          return;
+        }
+
+        if (isSt) {
+          const hasSt = !Number.isNaN(stVal);
+          const totalSt = hasSt ? Math.round(stVal) - prevSt : null;
+          let yoyHtml = '';
+          if (totalSt !== null && /^\d{4}-\d{2}$/.test(monthVal)) {
+            const allComputed = computeRows(state.readings);
+            const yoyKey = (Number(monthVal.slice(0, 4)) - 1) + '-' + monthVal.slice(5, 7);
+            const yoyRow = allComputed.find((r) => r.month === yoyKey && !r.isBaseline);
+            if (yoyRow && yoyRow.total > 0) {
+              const diff = totalSt - yoyRow.total;
+              const pct = (diff / yoyRow.total) * 100;
+              const sign = diff > 0 ? '+' : '';
+              const cls = diff <= 0 ? 'good' : 'bad';
+              yoyHtml = `<div class="preview-row" style="padding-top:6px;">
+                <span>Prošle godine (${fmtMonthShort(yoyKey)})</span>
+                <span class="badge ${cls}">${fmtNum(yoyRow.total)} kWh (${sign}${fmtNum(diff)} / ${sign}${fmtDec(pct, 1)}%)</span>
+              </div>`;
+            }
+          }
+          previewEl.innerHTML = `
+            <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--text-muted);margin-bottom:6px;">Pregled obračuna potrošnje</div>
+            <div class="preview-row">
+              <span><span class="dot" style="background:var(--accent);"></span> Potrošnja (ST)</span>
+              <strong>${totalSt !== null ? fmtNum(totalSt) + ' kWh' : '—'}</strong>
+            </div>
+            <div class="preview-row total">
+              <span>Ukupno za mjesec</span>
+              <span>${totalSt !== null ? fmtNum(totalSt) + ' kWh' : '—'}</span>
+            </div>
+            ${totalSt !== null && totalSt >= 0 ? `
+              <div class="preview-row" style="font-size:12px;color:var(--text-muted);">
+                <span>Dnevni prosjek (~30 dana)</span>
+                <span>${fmtDec(totalSt / 30, 1)} kWh/dan</span>
+              </div>
+            ` : ''}
+            ${yoyHtml}
+          `;
           return;
         }
 
@@ -2032,10 +2204,12 @@
           <span>Prosjek: <strong>${fmtNum(avgKwh)} kWh/mj</strong></span>
         `;
 
+        const isSt = state.tariffMode === 'st';
         if (!filtered.length) {
           listEl.innerHTML = rows.length === 0 ? '<div class="card card-sub">Još nema unesenih očitanja. Dodajte početno stanje brojila na kartici Unos.</div>' : '<div class="card card-sub">Nema zapisa za odabranu godinu.</div>';
         } else {
           listEl.innerHTML = filtered.map((r) => {
+            const rSt = r.st !== undefined ? r.st : (r.vt + r.mt);
             if (r.isBaseline) {
               return `
                 <div class="hist-card">
@@ -2044,7 +2218,7 @@
                     <span class="badge">Početno stanje</span>
                   </div>
                   <div class="hist-bottom" style="border-top:none;padding-top:0;">
-                    <span>Stanje: VT <strong>${fmtNum(r.vt)}</strong> · MT <strong>${fmtNum(r.mt)}</strong></span>
+                    <span>${isSt ? `Stanje ST: <strong>${fmtNum(rSt)}</strong>` : `Stanje: VT <strong>${fmtNum(r.vt)}</strong> · MT <strong>${fmtNum(r.mt)}</strong>`}</span>
                     <div class="hist-actions">
                       <button class="mini-btn" type="button" data-edit-month="${r.month}">Uredi</button>
                       <button class="mini-btn del" type="button" data-del-month="${r.month}">Obriši</button>
@@ -2073,17 +2247,19 @@
                   </div>
                   <span class="hist-total">${fmtNum(r.total)} <span style="font-size:12px;font-weight:600;color:var(--text-muted)">kWh</span></span>
                 </div>
-                <div class="hist-mid">
-                  <span><span class="dot vt"></span> VT: <strong>${fmtNum(r.dVt)}</strong> (${fmtDec(r.vtPct, 1)}%)</span>
-                  <span><span class="dot mt"></span> MT: <strong>${fmtNum(r.dMt)}</strong> (${fmtDec(r.mtPct, 1)}%)</span>
-                </div>
-                <div class="split-bar thin">
-                  <div class="split-vt" style="width:${vtW.toFixed(2)}%"></div>
-                  <div class="split-mt" style="width:${mtW.toFixed(2)}%"></div>
-                </div>
+                ${isSt ? '' : `
+                  <div class="hist-mid">
+                    <span><span class="dot vt"></span> VT: <strong>${fmtNum(r.dVt)}</strong> (${fmtDec(r.vtPct, 1)}%)</span>
+                    <span><span class="dot mt"></span> MT: <strong>${fmtNum(r.dMt)}</strong> (${fmtDec(r.mtPct, 1)}%)</span>
+                  </div>
+                  <div class="split-bar thin">
+                    <div class="split-vt" style="width:${vtW.toFixed(2)}%"></div>
+                    <div class="split-mt" style="width:${mtW.toFixed(2)}%"></div>
+                  </div>
+                `}
                 ${r.note ? `<div class="note-pill">📝 ${escHtml(r.note)}</div>` : ''}
                 <div class="hist-bottom">
-                  <span>Stanje: VT <strong>${fmtNum(r.vt)}</strong> · MT <strong>${fmtNum(r.mt)}</strong></span>
+                  <span>${isSt ? `Stanje ST: <strong>${fmtNum(rSt)}</strong>` : `Stanje: VT <strong>${fmtNum(r.vt)}</strong> · MT <strong>${fmtNum(r.mt)}</strong>`}</span>
                   <div class="hist-actions">
                     <button class="mini-btn" type="button" data-edit-month="${r.month}">Uredi</button>
                     <button class="mini-btn del" type="button" data-del-month="${r.month}">Obriši</button>
@@ -2156,12 +2332,14 @@
           p.count += 1;
         }
 
+        const isSt = state.tariffMode === 'st';
         const periods = Array.from(periodMap.values()).sort((a, b) => b.key.localeCompare(a.key));
         const maxPeriodTotal = Math.max(1, ...periods.map((p) => p.total));
 
         const periodsHtml = periods.map((p) => {
           const avg = p.total / p.count;
           const mtPct = p.total > 0 ? (p.mt / p.total) * 100 : 0;
+          const totalW = (Math.max(0, p.total) / maxPeriodTotal) * 100;
           const vtW = (Math.max(0, p.vt) / maxPeriodTotal) * 100;
           const mtW = (Math.max(0, p.mt) / maxPeriodTotal) * 100;
           return `
@@ -2171,11 +2349,12 @@
                 <span>${fmtNum(p.total)} kWh</span>
               </div>
               <div class="season-bar-track">
-                <div class="split-vt" style="width:${vtW.toFixed(2)}%"></div>
-                <div class="split-mt" style="width:${mtW.toFixed(2)}%"></div>
+                ${isSt
+                  ? `<div style="width:${totalW.toFixed(2)}%;background:var(--accent);height:100%;"></div>`
+                  : `<div class="split-vt" style="width:${vtW.toFixed(2)}%"></div><div class="split-mt" style="width:${mtW.toFixed(2)}%"></div>`}
               </div>
               <div class="season-meta">
-                <span>VT ${fmtNum(p.vt)} · MT ${fmtNum(p.mt)} (${fmtDec(mtPct, 1)}% MT)</span>
+                <span>${isSt ? `~${fmtDec(avg / 30, 1)} kWh/dan` : `VT ${fmtNum(p.vt)} · MT ${fmtNum(p.mt)} (${fmtDec(mtPct, 1)}% MT)`}</span>
                 <span>Prosjek: <strong>${fmtNum(avg)} kWh/mj</strong></span>
               </div>
             </div>
@@ -2248,14 +2427,16 @@
           const avg = b.count ? b.sum / b.count : 0;
           const vtAvg = b.count ? b.vt / b.count : 0;
           const mtAvg = b.count ? b.mt / b.count : 0;
+          const avgW = (Math.max(0, avg) / maxMonthAvg) * 100;
           const vtW = (Math.max(0, vtAvg) / maxMonthAvg) * 100;
           const mtW = (Math.max(0, mtAvg) / maxMonthAvg) * 100;
           return `
             <div class="avg-month-row">
               <strong>${b.name}</strong>
               <div class="avg-bar-track">
-                <div class="split-vt" style="width:${vtW.toFixed(2)}%"></div>
-                <div class="split-mt" style="width:${mtW.toFixed(2)}%"></div>
+                ${isSt
+                  ? `<div style="width:${avgW.toFixed(2)}%;background:var(--accent);height:100%;"></div>`
+                  : `<div class="split-vt" style="width:${vtW.toFixed(2)}%"></div><div class="split-mt" style="width:${mtW.toFixed(2)}%"></div>`}
               </div>
               <span style="text-align:right;font-weight:700;">${b.count ? fmtNum(avg) + ' kWh' : '—'}</span>
             </div>
@@ -2267,11 +2448,12 @@
             <div class="card-header">
               <div>
                 <h2 class="card-title">Godišnji pregledi (kWh)</h2>
-                <div class="card-sub">${state.statsMode === 'seasons' ? 'Sezone Aug–Jul (kao u Excelu)' : 'Kalendarske godine Jan–Dec'}</div>
+                <div class="card-sub">${state.statsMode === 'seasons' ? 'Sezone Aug–Jul' : 'Kalendarske godine Jan–Dec'}</div>
               </div>
               <div class="chart-legend">
-                <span class="legend-item"><span class="dot vt"></span> VT</span>
-                <span class="legend-item"><span class="dot mt"></span> MT</span>
+                ${isSt
+                  ? '<span class="legend-item"><span class="dot" style="background:var(--accent);"></span> ST</span>'
+                  : '<span class="legend-item"><span class="dot vt"></span> VT</span><span class="legend-item"><span class="dot mt"></span> MT</span>'}
               </div>
             </div>
             <div class="seg-toggle" style="margin-bottom:10px;">
@@ -2422,6 +2604,7 @@
         const today = new Date().toISOString().slice(0, 10);
         const payload = {
           app: 'Potrosnja Struje kWh',
+          tariffMode: state.tariffMode,
           exportedAt: new Date().toISOString(),
           readings: state.readings
         };
@@ -2431,9 +2614,16 @@
 
       function exportCsv() {
         const rows = computeRows(state.readings);
-        const header = 'Mjesec;Stanje VT;Stanje MT;VT potrosnja (kWh);MT potrosnja (kWh);Ukupno (kWh);VT %;MT %;Napomena';
+        const isSt = state.tariffMode === 'st';
+        const header = isSt
+          ? 'Mjesec;Stanje ST;Potrosnja (kWh);Napomena'
+          : 'Mjesec;Stanje VT;Stanje MT;VT potrosnja (kWh);MT potrosnja (kWh);Ukupno (kWh);VT %;MT %;Napomena';
         const lines = rows.map((r) => {
           const noteSafe = '"' + String(r.note || '').replace(/"/g, '""') + '"';
+          if (isSt) {
+            const rSt = r.st !== undefined ? r.st : (r.vt + r.mt);
+            return r.isBaseline ? `${r.month};${rSt};0;${noteSafe}` : `${r.month};${rSt};${r.total};${noteSafe}`;
+          }
           if (r.isBaseline) {
             return `${r.month};${r.vt};${r.mt};0;0;0;0;0;${noteSafe}`;
           }
@@ -2460,12 +2650,16 @@
               showToast('U fajlu nema validnih očitanja.');
               return;
             }
+            const importedMode = (parsed && !Array.isArray(parsed) && (parsed.tariffMode === 'st' || parsed.tariffMode === 'vtmt'))
+              ? parsed.tariffMode
+              : null;
             openConfirm(
               'Učitavanje kopije',
               `Pronađeno je ${clean.length} očitanja. Da li želite zamijeniti trenutne podatke?`,
               'Učitaj',
               () => {
                 saveReadings(clean);
+                if (importedMode) setTariffMode(importedMode, true);
                 closeOptionsModal();
                 renderAll();
                 showToast(`Učitano ${clean.length} očitanja!`);
@@ -2498,7 +2692,9 @@
       // --- Init & Listeners ---
       function init() {
         initTheme();
+        state.tariffMode = loadTariffMode();
         state.readings = loadReadings();
+        syncTariffButtons();
 
         // Set initial Unos month to next month after latest
         const sorted = [...state.readings].sort((a, b) => a.month.localeCompare(b.month));
@@ -2506,6 +2702,11 @@
         document.getElementById('input-month').value = latest ? shiftMonth(latest.month, 1) : new Date().toISOString().slice(0, 7);
 
         renderAll();
+
+        // Tariff mode toggles in Unos and Options modal
+        document.querySelectorAll('#unos-tariff-toggle [data-tariff-btn], #options-tariff-toggle [data-tariff-btn]').forEach((btn) => {
+          btn.addEventListener('click', () => setTariffMode(btn.getAttribute('data-tariff-btn')));
+        });
 
         // Bottom nav
         document.querySelectorAll('.nav-btn').forEach((btn) => {
@@ -2572,9 +2773,10 @@
 
         // Unos form events
         const monthInput = document.getElementById('input-month');
+        const stInput = document.getElementById('input-st');
         const vtInput = document.getElementById('input-vt');
         const mtInput = document.getElementById('input-mt');
-        [monthInput, vtInput, mtInput].forEach((el) => {
+        [monthInput, stInput, vtInput, mtInput].forEach((el) => {
           el.addEventListener('input', updateUnosFormUI);
           el.addEventListener('change', updateUnosFormUI);
         });
@@ -2602,22 +2804,32 @@
 
         document.getElementById('reading-form').addEventListener('submit', (e) => {
           e.preventDefault();
+          const isSt = state.tariffMode === 'st';
           const mVal = monthInput.value.trim();
-          const vtVal = Math.round(Number(vtInput.value));
-          const mtVal = Math.round(Number(mtInput.value));
           const noteVal = document.getElementById('input-note').value.trim();
 
-          if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mVal) || !Number.isFinite(vtVal) || !Number.isFinite(mtVal)) {
-            return;
+          if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mVal)) return;
+
+          let entry;
+          if (isSt) {
+            const stVal = Math.round(Number(stInput.value));
+            if (stInput.value === '' || !Number.isFinite(stVal) || stVal < 0) return;
+            entry = { month: mVal, st: stVal, vt: stVal, mt: 0 };
+          } else {
+            const vtVal = Math.round(Number(vtInput.value));
+            const mtVal = Math.round(Number(mtInput.value));
+            if (vtInput.value === '' || mtInput.value === '' || !Number.isFinite(vtVal) || !Number.isFinite(mtVal) || vtVal < 0 || mtVal < 0) {
+              return;
+            }
+            entry = { month: mVal, vt: vtVal, mt: mtVal, st: vtVal + mtVal };
           }
+          if (noteVal) entry.note = noteVal;
 
           let nextList = [...state.readings];
           if (state.editingMonth && state.editingMonth !== mVal) {
             nextList = nextList.filter((r) => r.month !== state.editingMonth);
           }
           nextList = nextList.filter((r) => r.month !== mVal);
-          const entry = { month: mVal, vt: vtVal, mt: mtVal };
-          if (noteVal) entry.note = noteVal;
           nextList.push(entry);
 
           saveReadings(nextList);

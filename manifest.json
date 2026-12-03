@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Potrošnja Struje",
   "short_name": "Struja kWh",
-  "description": "Lokalno praćenje potrošnje električne energije (VT i MT brojilo u kWh)",
+  "description": "Lokalno praćenje potrošnje električne energije u kWh (VT/MT i ST brojilo)",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

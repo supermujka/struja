@@ -1,4 +1,4 @@
-const CACHE_NAME = 'struja-kwh-clean-v4';
+const CACHE_NAME = 'struja-kwh-clean-v5';
 const ASSETS = [
   './',
   './index.html',

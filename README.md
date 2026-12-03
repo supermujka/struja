@@ -1,6 +1,6 @@
 # Potrošnja Struje · kWh
 
-Jednostavna lokalna PWA aplikacija za praćenje mjesečne potrošnje električne energije (viša tarifa **VT** i manja tarifa **MT**) u **kWh**, bez cijena i bez servera. Svi podaci se čuvaju isključivo lokalno na vašem uređaju.
+Jednostavna lokalna PWA aplikacija za praćenje mjesečne potrošnje električne energije u **kWh**, bez cijena i bez servera. Podržava i **dvotarifno brojilo (VT / MT)** i **jednotarifno brojilo (ST)** za korisnike kod kojih postoji samo jedna tarifa. Svi podaci se čuvaju isključivo lokalno na vašem uređaju.
 
 🌐 **Link aplikacije:** https://supermujka.github.io/struja/
 
